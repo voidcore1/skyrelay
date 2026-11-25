@@ -235,6 +235,16 @@ request's own states: one `SENT`, any `IN_PROGRESS`, one terminal status.
   ack is not taken for the next request. The `detail` says which:
   `MAV_CMD 192 ended without an ack; waiting 700 ms for late acks` or
   `MAV_CMD 176 was retried; waiting 700 ms for late acks`.
+- Mission transfers (`MISSION_UPLOAD`, `MISSION_CLEAR`) are one at a time per
+  vehicle, and they are `REJECTED_BUSY` while another is under way
+  (`a mission transfer is in progress`). A transfer that timed out or was
+  cancelled, so that no `MISSION_ACK` ended it, holds the next one back for
+  700 ms as well (`a mission transfer ended without an ack; waiting 700 ms for
+  late replies`). One that ended with an ack does not. `mission_result` is the
+  `MISSION_ACK` type. An upload reports `IN_PROGRESS` each time another 10 %
+  of its items has been sent. On an autopilot where a failed upload can leave
+  part of the new mission behind, the `detail` of a non-accepted upload ends
+  with `; non-atomic upload: a partial mission may remain`.
 
 ### command_status and the lifecycle
 
@@ -260,7 +270,7 @@ RECEIVED -> SENT -> [IN_PROGRESS]* -> ACCEPTED | DENIED | FAILED | TIMED_OUT | C
 | `CANCELLED` | The vehicle answered `MAV_RESULT_CANCELLED`, or the bridge shut down while the command was in flight (`detail` says so). |
 | `REJECTED_INVALID` | A field is out of range, or the kill token is wrong. |
 | `REJECTED_UNSUPPORTED` | The kind is not available for this vehicle or autopilot. |
-| `REJECTED_BUSY` | A MAVLink command the request needs is in flight for another request, or ended less than 700 ms ago without an ack of its own or after being resent, or the inbox is full. |
+| `REJECTED_BUSY` | A MAVLink command the request needs is in flight for another request, or ended less than 700 ms ago without an ack of its own or after being resent, or a mission transfer is active or ended less than 700 ms ago without a `MISSION_ACK`, or the inbox is full. |
 | `REJECTED_UNAUTHORISED` | `EMERGENCY_KILL` arrived outside `<fleet>.cmd.kill`. |
 
 Every `REJECTED_*`, `ACCEPTED`, `DENIED`, `FAILED`, `TIMED_OUT` and

@@ -6,6 +6,7 @@
 
 #include "skyrelay/mav/command_transaction.hpp"
 #include "skyrelay/mav/mavlink.hpp"
+#include "skyrelay/vehicle/command_types.hpp"
 
 namespace skyrelay::mav {
 
@@ -27,6 +28,10 @@ class Packer {
   // COMMAND_LONG with the request's confirmation, or COMMAND_INT with current
   // and autocontinue 0, as the spec's encoding says.
   mavlink_message_t command(const SendRequest& req);
+
+  // The mission-protocol message for a MissionSend, always mission type 0.
+  // A CancelAck is a MISSION_ACK of type MAV_MISSION_OPERATION_CANCELLED.
+  mavlink_message_t mission(const vehicle::MissionSend& m);
 
   // Wire encoding of a message.
   static std::vector<uint8_t> serialize(const mavlink_message_t& msg);

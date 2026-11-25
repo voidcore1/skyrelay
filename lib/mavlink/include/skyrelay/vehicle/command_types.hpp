@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <compare>
 #include <cstdint>
 #include <optional>
@@ -161,11 +162,62 @@ struct CommandPlan {
 
 using PlanResult = std::variant<CommandPlan, Rejection>;
 
+// What the vehicle reports about its mission, from MISSION_CURRENT and from
+// the uploads and clears this bridge ran. A field the vehicle has not
+// supplied is unset (NaN for the progress).
+enum class MissionRunState : uint8_t {
+  Unknown,
+  None,
+  NotStarted,
+  Active,
+  Paused,
+  Complete
+};
+
+struct MissionStateData {
+  std::optional<uint16_t> item_count;
+  std::optional<uint16_t> current_item;
+  float progress_pct = kNaNf;
+  std::optional<MissionRunState> run_state;
+  std::optional<uint32_t> mission_id;
+  std::optional<uint64_t> mission_hash;
+  std::optional<CommandState> last_upload_state;
+  std::optional<uint64_t> last_upload_command_id;
+
+  // Two NaN progress values are equal, so "nothing changed" holds for a state
+  // that has no progress.
+  bool operator==(const MissionStateData& o) const {
+    const bool same_progress = (std::isnan(progress_pct) &&
+                                std::isnan(o.progress_pct)) ||
+                               progress_pct == o.progress_pct;
+    return same_progress && item_count == o.item_count &&
+           current_item == o.current_item && run_state == o.run_state &&
+           mission_id == o.mission_id && mission_hash == o.mission_hash &&
+           last_upload_state == o.last_upload_state &&
+           last_upload_command_id == o.last_upload_command_id;
+  }
+};
+
+// One mission-protocol message to send. Count uses count, Item uses item
+// (the target and mission type are filled in when it is packed), ClearAll and
+// CancelAck use only the target.
+struct MissionSend {
+  enum class Type : uint8_t { Count, Item, ClearAll, CancelAck };
+  Type type = Type::Count;
+  uint8_t target_sys = 0;
+  uint8_t target_comp = 0;
+  uint16_t count = 0;
+  mavlink_mission_item_int_t item{};
+};
+
 // What one call into a command or mission client produced, in order: the
-// MAVLink messages to send and the statuses to publish.
+// MAVLink messages to send and the statuses to publish. mission_state_changed
+// is set when the mission client's state() differs from before the call.
 struct Outbox {
   std::vector<mav::SendRequest> commands;
   std::vector<CommandStatusData> statuses;
+  std::vector<MissionSend> mission;
+  bool mission_state_changed = false;
 };
 
 // Publishes RECEIVED and then the rejection's REJECTED_* status, both stamped

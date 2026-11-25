@@ -17,6 +17,7 @@ add_executable(skyrelay_unit_tests
   unit/mavlink/framer_test.cpp
   unit/mavlink/link_monitor_test.cpp
   unit/mavlink/link_uri_test.cpp
+  unit/mavlink/mission_client_test.cpp
   unit/mavlink/packer_test.cpp
   unit/mavlink/px4_adapter_test.cpp
   unit/mavlink/session_test.cpp

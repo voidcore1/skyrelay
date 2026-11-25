@@ -39,6 +39,38 @@ mavlink_message_t Packer::command(const SendRequest& req) {
   return msg;
 }
 
+mavlink_message_t Packer::mission(const vehicle::MissionSend& m) {
+  using Type = vehicle::MissionSend::Type;
+  mavlink_message_t msg{};
+  switch (m.type) {
+    case Type::Count:
+      mavlink_msg_mission_count_pack_chan(sysid_, compid_, ch_, &msg,
+                                          m.target_sys, m.target_comp, m.count,
+                                          MAV_MISSION_TYPE_MISSION, 0);
+      break;
+    case Type::Item: {
+      mavlink_mission_item_int_t item = m.item;
+      item.target_system = m.target_sys;
+      item.target_component = m.target_comp;
+      item.mission_type = MAV_MISSION_TYPE_MISSION;
+      mavlink_msg_mission_item_int_encode_chan(sysid_, compid_, ch_, &msg,
+                                               &item);
+      break;
+    }
+    case Type::ClearAll:
+      mavlink_msg_mission_clear_all_pack_chan(sysid_, compid_, ch_, &msg,
+                                              m.target_sys, m.target_comp,
+                                              MAV_MISSION_TYPE_MISSION);
+      break;
+    case Type::CancelAck:
+      mavlink_msg_mission_ack_pack_chan(
+          sysid_, compid_, ch_, &msg, m.target_sys, m.target_comp,
+          MAV_MISSION_OPERATION_CANCELLED, MAV_MISSION_TYPE_MISSION, 0);
+      break;
+  }
+  return msg;
+}
+
 std::vector<uint8_t> Packer::serialize(const mavlink_message_t& msg) {
   std::vector<uint8_t> buf(MAVLINK_MAX_PACKET_LEN);
   const uint16_t n = mavlink_msg_to_send_buffer(buf.data(), &msg);
