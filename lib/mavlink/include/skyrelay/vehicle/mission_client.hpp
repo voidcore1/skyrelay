@@ -56,8 +56,10 @@ struct MissionQuirks {
 // - One transfer at a time. start_upload() and start_clear() publish RECEIVED
 //   and SENT and send MISSION_COUNT or MISSION_CLEAR_ALL. While a transfer is
 //   active, or for `quiet` after one that timed out or was cancelled, a new
-//   one is REJECTED_BUSY. A transfer that ends with a MISSION_ACK has no quiet
-//   period.
+//   one is REJECTED_BUSY. So is it for `quiet` after a transfer that ended
+//   with a MISSION_ACK but had resent its last message (every item out, or
+//   CLEAR_ALL), since the vehicle answers each copy. Any other transfer that
+//   ends with a MISSION_ACK has no quiet period.
 // - The vehicle pulls the items: any request below the count is answered with
 //   that item, so a re-request resends it. Each wait resends the last
 //   message up to `retries` times, then the transfer is TIMED_OUT. Once every
@@ -120,11 +122,16 @@ class MissionClient {
     std::chrono::milliseconds wait{0};
     std::string_view expecting;
     int retries_used = 0;
+    // Something went out again after every item was out (or, for a clear,
+    // after CLEAR_ALL), so the vehicle may answer it more than once.
+    bool resent_final = false;
     unsigned sends = 0;
     uint64_t t_received_ns = 0;
     uint64_t t_sent_ns = 0;
     std::optional<uint64_t> t_in_progress_ns;
   };
+
+  enum class Hold : uint8_t { NoAck, Retried };
 
   bool refuse(const CommandRequestData& req, MonoTime now, uint64_t rt_ns,
               Outbox& out) const;
@@ -133,9 +140,12 @@ class MissionClient {
   void send(const MissionSend& m, std::string_view expecting,
             std::chrono::milliseconds wait, MonoTime now, Outbox& out);
   void on_request(uint16_t seq, MonoTime now, uint64_t rt_ns, Outbox& out);
-  void on_ack(const mavlink_mission_ack_t& ack, uint64_t rt_ns, Outbox& out);
+  void on_ack(const mavlink_mission_ack_t& ack, MonoTime now, uint64_t rt_ns,
+              Outbox& out);
   void on_current(const mavlink_mission_current_t& cur);
   mavlink_mission_item_int_t item_for(const Transfer& t, uint16_t seq) const;
+  static MissionSend cancel_ack(const Transfer& t);
+  void hold(MonoTime now, Hold why);
   void finish(CommandState state, std::optional<uint8_t> result,
               std::string detail, uint64_t rt_ns, Outbox& out);
   CommandStatusData status(CommandState state) const;
@@ -146,6 +156,7 @@ class MissionClient {
   MissionStateData state_;
   std::optional<Transfer> active_;
   std::optional<MonoTime> quiet_until_;
+  Hold quiet_why_ = Hold::NoAck;
   uint64_t protocol_errors_ = 0;
 };
 

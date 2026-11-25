@@ -65,14 +65,25 @@ and exactly one terminal `command_status` per request.
   stops the bridge sending `MISSION_ACK` type 15 when an upload times out or
   is cancelled, since it would do nothing. A clear has nothing to cancel, so
   it never sends one.
-- **A transfer that ended without an ack holds the next one back.** If an
-  upload or clear times out, or the bridge cancels it, the vehicle may still
-  answer, and `MISSION_ACK` cannot be told from the next transfer's. For
-  `quiet` (700 ms, the same bound as the command quarantine in ADR-0010) a new
-  transfer is `REJECTED_BUSY` with
-  `a mission transfer ended without an ack; waiting 700 ms for late replies`,
-  and acks in that time are dropped as stale. A transfer that ended with its
-  own ack has no such hold: the vehicle has said all it will say.
+- **Some transfers hold the next one back.** `MISSION_ACK` cannot be told
+  from the next transfer's, so the bridge refuses a new transfer for `quiet`
+  (700 ms, the same bound as the command quarantine in ADR-0010) in two cases:
+  - An upload or clear timed out, or the bridge cancelled it. The vehicle may
+    still answer. A new transfer is `REJECTED_BUSY` with
+    `a mission transfer ended without an ack; waiting 700 ms for late replies`.
+  - The transfer ended with its ack, but its last message had gone out more
+    than once: the last item was resent (a timeout of the final wait, or a
+    repeated request after every item was out), or `CLEAR_ALL` was resent. The
+    vehicle answers every copy, so a second ack can follow the one that ended
+    the transfer, and it would settle the next transfer early: a clear
+    reported `ACCEPTED` before the vehicle has processed it, or an upload
+    `FAILED` with `vehicle accepted after 0 of N items`. The detail is
+    `a mission transfer was retried; waiting 700 ms for late replies`.
+
+  Acks in that time are dropped as stale. A transfer that ended with its ack
+  and sent nothing twice after the last item has no hold. Resends of
+  `MISSION_COUNT` or of an earlier item do not count, since the vehicle's next
+  request or its ack does not depend on them.
 - **`mission_state` carries a hash, not the items.** The hash is FNV-1a 64
   over the waypoints as sent: latitude and longitude as `int32` degrees times
   1e7, altitude, hold and radius as `float32`, all little-endian, every NaN
@@ -84,7 +95,9 @@ and exactly one terminal `command_status` per request.
   the vehicle holds from before the bridge connected has none.
 - **State from `MISSION_CURRENT`.** `current_item` is the sequence minus
   `home_items`, floored at 0. `item_count` is `total` (minus `home_items` if
-  the autopilot counts home), 0 for 65535, unset for 0 (not supported).
+  the autopilot counts home), 0 for 65535, and left as it was for 0: firmware
+  without the field sends 0 always, and the count from an accepted upload
+  must survive that without republishing the topic.
   `run_state` is `mission_state` 1 to 5, unset for 0. `mission_id` is taken
   when non-zero. `progress_pct` is `100 * current / count` while active or
   paused, 100 when complete, 0 when not started and NaN otherwise.
@@ -104,4 +117,5 @@ the next transfer's; the bound is the same one ADR-0010 accepts for commands.
 
 On ArduPilot a failed upload may leave a mix of old and new items and the
 bridge cannot cancel it. The detail says so, and the fix is another upload or
-a clear.
+a clear. A `cancel` detail longer than fits is cut so the status never
+exceeds 128 bytes.

@@ -76,8 +76,9 @@ bool MissionClient::refuse(const CommandRequestData& req, MonoTime now,
   if (quiet_until_ && now < *quiet_until_) {
     reject(req,
            {CommandState::RejectedBusy,
-            std::format("a mission transfer ended without an ack; waiting {} "
-                        "ms for late replies",
+            std::format("a mission transfer {}; waiting {} ms for late replies",
+                        quiet_why_ == Hold::NoAck ? "ended without an ack"
+                                                  : "was retried",
                         timing_.quiet.count())},
            rt_ns, out);
     return true;
@@ -226,7 +227,7 @@ void MissionClient::on_message(const mavlink_message_t& msg, uint8_t own_sysid,
       mavlink_mission_ack_t a;
       mavlink_msg_mission_ack_decode(&msg, &a);
       if (active_ && for_us(a.target_system, a.mission_type)) {
-        on_ack(a, rt_ns, out);
+        on_ack(a, now, rt_ns, out);
       }
       break;
     }
@@ -255,11 +256,14 @@ void MissionClient::on_request(uint16_t seq, MonoTime now, uint64_t rt_ns,
   m.target_sys = t.target_sys;
   m.target_comp = t.target_comp;
   m.item = item_for(t, seq);
-  if (!t.sent[seq]) {
+  const bool already_sent = t.sent[seq];
+  if (!already_sent) {
     t.sent[seq] = true;
     ++t.distinct_sent;
   }
-  if (t.distinct_sent == t.total) {
+  const bool all_out = t.distinct_sent == t.total;
+  if (all_out && already_sent) t.resent_final = true;
+  if (all_out) {
     send(m, "MISSION_ACK", timing_.timeout, now, out);
   } else {
     send(m, "MISSION_REQUEST_INT", timing_.item_timeout, now, out);
@@ -275,40 +279,42 @@ void MissionClient::on_request(uint16_t seq, MonoTime now, uint64_t rt_ns,
   }
 }
 
-void MissionClient::on_ack(const mavlink_mission_ack_t& ack, uint64_t rt_ns,
-                           Outbox& out) {
+void MissionClient::on_ack(const mavlink_mission_ack_t& ack, MonoTime now,
+                           uint64_t rt_ns, Outbox& out) {
+  const bool retried = active_->resent_final;
   const Transfer& t = *active_;
   const bool upload = t.op == MissionOp::Upload;
 
+  const auto end = [&](CommandState st, std::string detail) {
+    finish(st, ack.type, std::move(detail), rt_ns, out);
+    if (retried) hold(now, Hold::Retried);
+  };
   if (ack.type == MAV_MISSION_ACCEPTED) {
     if (!upload) {
       state_.item_count = 0;
       state_.current_item.reset();
       state_.mission_hash.reset();
-      finish(CommandState::Accepted, ack.type, {}, rt_ns, out);
+      end(CommandState::Accepted, {});
       return;
     }
     if (t.distinct_sent != t.total) {
       // The vehicle claims a mission it never received in full.
-      finish(CommandState::Failed, ack.type,
-             std::format("vehicle accepted after {} of {} items",
-                         t.distinct_sent, t.total),
-             rt_ns, out);
+      end(CommandState::Failed,
+          std::format("vehicle accepted after {} of {} items", t.distinct_sent,
+                      t.total));
       return;
     }
     state_.item_count = static_cast<uint16_t>(t.waypoints.size());
     state_.mission_hash = mission_hash(t.waypoints);
     if (ack.opaque_id != 0) state_.mission_id = ack.opaque_id;
-    finish(CommandState::Accepted, ack.type, {}, rt_ns, out);
+    end(CommandState::Accepted, {});
     return;
   }
 
   CommandState s = CommandState::Denied;
   if (ack.type == MAV_MISSION_ERROR) s = CommandState::Failed;
   if (ack.type == MAV_MISSION_OPERATION_CANCELLED) s = CommandState::Cancelled;
-  finish(s, ack.type,
-         std::format("vehicle answered MISSION_ACK type {}", ack.type), rt_ns,
-         out);
+  end(s, std::format("vehicle answered MISSION_ACK type {}", ack.type));
 }
 
 void MissionClient::on_current(const mavlink_mission_current_t& cur) {
@@ -317,7 +323,7 @@ void MissionClient::on_current(const mavlink_mission_current_t& cur) {
       static_cast<uint16_t>(cur.seq > home ? cur.seq - home : 0);
 
   if (cur.total == 0) {
-    state_.item_count.reset();
+    // Firmware without the field: keep what an upload told us.
   } else if (cur.total == std::numeric_limits<uint16_t>::max()) {
     state_.item_count = 0;
   } else {
@@ -359,6 +365,9 @@ void MissionClient::poll(MonoTime now, uint64_t rt_ns, Outbox& out) {
   if (t.retries_used < timing_.retries) {
     ++t.retries_used;
     ++t.sends;
+    if (t.op == MissionOp::Clear || t.distinct_sent == t.total) {
+      t.resent_final = true;
+    }
     t.wait_since = now;
     out.mission.push_back(t.last);
     return;
@@ -366,17 +375,13 @@ void MissionClient::poll(MonoTime now, uint64_t rt_ns, Outbox& out) {
 
   const MissionStateData before = state_;
   if (t.op == MissionOp::Upload && quirks_.cancel_supported) {
-    MissionSend cancel;
-    cancel.type = MissionSend::Type::CancelAck;
-    cancel.target_sys = t.target_sys;
-    cancel.target_comp = t.target_comp;
-    out.mission.push_back(cancel);
+    out.mission.push_back(cancel_ack(t));
   }
   finish(CommandState::TimedOut, std::nullopt,
          std::format("no {} within {} ms after {} retries", t.expecting,
                      t.wait.count(), timing_.retries),
          rt_ns, out);
-  quiet_until_ = now + timing_.quiet;
+  hold(now, Hold::NoAck);
   update_state(before, out);
 }
 
@@ -386,16 +391,36 @@ void MissionClient::cancel(std::string_view detail, MonoTime now,
   const MissionStateData before = state_;
   const Transfer& t = *active_;
   if (t.op == MissionOp::Upload && quirks_.cancel_supported) {
-    MissionSend cancel;
-    cancel.type = MissionSend::Type::CancelAck;
-    cancel.target_sys = t.target_sys;
-    cancel.target_comp = t.target_comp;
-    out.mission.push_back(cancel);
+    out.mission.push_back(cancel_ack(t));
   }
-  finish(CommandState::Cancelled, std::nullopt, std::string(detail), rt_ns,
-         out);
-  quiet_until_ = now + timing_.quiet;
+  // The status detail is 128 bytes, and the suffix has to fit after it.
+  std::size_t room = 128;
+  if (t.op == MissionOp::Upload && !quirks_.atomic_upload) {
+    room -= kPartialSuffix.size();
+  }
+  std::size_t n = std::min(detail.size(), room);
+  // Do not cut a UTF-8 sequence in half.
+  while (n > 0 && n < detail.size() &&
+         (static_cast<uint8_t>(detail[n]) & 0xC0) == 0x80) {
+    --n;
+  }
+  finish(CommandState::Cancelled, std::nullopt, std::string(detail.substr(0, n)),
+         rt_ns, out);
+  hold(now, Hold::NoAck);
   update_state(before, out);
+}
+
+MissionSend MissionClient::cancel_ack(const Transfer& t) {
+  MissionSend m;
+  m.type = MissionSend::Type::CancelAck;
+  m.target_sys = t.target_sys;
+  m.target_comp = t.target_comp;
+  return m;
+}
+
+void MissionClient::hold(MonoTime now, Hold why) {
+  quiet_until_ = now + timing_.quiet;
+  quiet_why_ = why;
 }
 
 void MissionClient::finish(CommandState state, std::optional<uint8_t> result,

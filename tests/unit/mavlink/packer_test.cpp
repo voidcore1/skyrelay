@@ -5,6 +5,7 @@
 
 #include "skyrelay/mav/command_transaction.hpp"
 #include "skyrelay/mav/packer.hpp"
+#include "skyrelay/vehicle/command_types.hpp"
 
 using namespace skyrelay::mav;
 

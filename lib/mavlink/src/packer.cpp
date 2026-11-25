@@ -1,5 +1,7 @@
 #include "skyrelay/mav/packer.hpp"
 
+#include "skyrelay/vehicle/command_types.hpp"
+
 namespace skyrelay::mav {
 
 Packer::Packer(Channel ch, uint8_t sysid, uint8_t compid)

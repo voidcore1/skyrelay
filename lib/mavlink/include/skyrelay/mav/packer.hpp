@@ -6,7 +6,10 @@
 
 #include "skyrelay/mav/command_transaction.hpp"
 #include "skyrelay/mav/mavlink.hpp"
-#include "skyrelay/vehicle/command_types.hpp"
+
+namespace skyrelay::vehicle {
+struct MissionSend;
+}
 
 namespace skyrelay::mav {
 

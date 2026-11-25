@@ -6,6 +6,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "skyrelay/vehicle/mission_client.hpp"
@@ -362,6 +363,8 @@ TEST(MissionClient, AckTypesMapToStates) {
     ASSERT_EQ(states(f.out), std::vector<S>{tc.state}) << int(tc.type);
     EXPECT_EQ(f.out.statuses[0].mission_result,
               std::optional<uint8_t>{tc.type});
+    EXPECT_EQ(f.out.statuses[0].detail,
+              "vehicle answered MISSION_ACK type " + std::to_string(tc.type));
     EXPECT_EQ(f.c.state().last_upload_state,
               std::optional<CommandState>{tc.state});
     EXPECT_FALSE(f.c.state().mission_hash);
@@ -603,13 +606,15 @@ TEST(MissionClient, MissionCurrentUpdatesState) {
             std::optional<MissionRunState>{MissionRunState::NotStarted});
   EXPECT_FLOAT_EQ(f.c.state().progress_pct, 0.f);
 
+  // total 0 means the firmware does not say; the count is kept.
   f.msg(current(0, 0, 1), 50);
   EXPECT_EQ(f.c.state().run_state,
             std::optional<MissionRunState>{MissionRunState::None});
   EXPECT_TRUE(std::isnan(f.c.state().progress_pct));
-  EXPECT_FALSE(f.c.state().item_count);
+  EXPECT_EQ(f.c.state().item_count, std::optional<uint16_t>{5});
 
   f.msg(current(0, 4, 0), 60);
+  EXPECT_EQ(f.c.state().item_count, std::optional<uint16_t>{4});
   EXPECT_FALSE(f.c.state().run_state);
   EXPECT_TRUE(std::isnan(f.c.state().progress_pct));
 
@@ -773,14 +778,31 @@ TEST(MissionClient, NoQuietPeriodAfterAnAck) {
 
 TEST(MissionClient, MessagesWhileIdleAreIgnored) {
   Fixture f;
-  f.msg(mission_ack(0), 0);
-  f.msg(request_int(0), 10);
-  f.msg(request_legacy(0), 20);
-  EXPECT_TRUE(f.out.statuses.empty());
-  EXPECT_TRUE(f.out.mission.empty());
-  EXPECT_EQ(f.c.protocol_errors(), 0u);
+  const mavlink_message_t msgs[] = {mission_ack(0), request_int(0),
+                                    request_legacy(0)};
+  int t = 0;
+  for (const auto& m : msgs) {
+    f.msg(m, t += 10);
+    EXPECT_TRUE(f.out.statuses.empty());
+    EXPECT_TRUE(f.out.mission.empty());
+    EXPECT_FALSE(f.out.mission_state_changed);
+    EXPECT_EQ(f.c.protocol_errors(), 0u);
+  }
   f.poll(5000);
   EXPECT_TRUE(f.out.statuses.empty());
+}
+
+TEST(MissionClient, MissionCurrentWithoutTotalKeepsAnUploadsCount) {
+  Fixture f;
+  f.upload(2);
+  f.msg(request_int(0), 10);
+  f.msg(request_int(1), 20);
+  f.msg(mission_ack(0), 30);
+  f.msg(current(0, 0, 0), 40);
+  EXPECT_EQ(f.c.state().item_count, std::optional<uint16_t>{2});
+  f.msg(current(0, 0, 0), 50);
+  EXPECT_FALSE(f.out.mission_state_changed);
+  EXPECT_EQ(f.c.state().item_count, std::optional<uint16_t>{2});
 }
 
 TEST(MissionClient, MissionCurrentDuringATransferStillUpdatesState) {
@@ -894,4 +916,114 @@ TEST(MissionHash, OrderMatters) {
   auto b = a;
   std::swap(b[0], b[1]);
   EXPECT_NE(mission_hash(a), mission_hash(b));
+}
+
+TEST(MissionClient, RetriedFinalItemHoldsTheNextTransfer) {
+  Fixture f;
+  f.upload(2);
+  f.msg(request_int(0), 10);
+  f.msg(request_int(1), 20);  // every item out
+  f.poll(20 + 1500);          // the last item goes out again
+  ASSERT_EQ(f.out.mission.size(), 1u);
+  EXPECT_EQ(f.out.mission[0].item.seq, 1);
+  f.msg(mission_ack(0), 1600);
+  ASSERT_EQ(states(f.out), std::vector<S>{S::Accepted});
+
+  // The vehicle acks the second copy as well.
+  f.out = {};
+  f.c.start_clear(request(8, 0, CommandKind::MissionClear), kSys, kComp,
+                  at(1600 + 699), rt(1600 + 699), f.out);
+  ASSERT_EQ(states(f.out), (std::vector<S>{S::Received, S::RejectedBusy}));
+  EXPECT_EQ(f.out.statuses[1].detail,
+            "a mission transfer was retried; waiting 700 ms for late replies");
+
+  const MissionStateData before = f.c.state();
+  f.msg(mission_ack(0), 1600 + 400);
+  EXPECT_TRUE(f.out.statuses.empty());
+  EXPECT_FALSE(f.out.mission_state_changed);
+  EXPECT_EQ(f.c.state(), before);
+
+  f.out = {};
+  f.c.start_clear(request(9, 0, CommandKind::MissionClear), kSys, kComp,
+                  at(1600 + 700), rt(1600 + 700), f.out);
+  EXPECT_EQ(states(f.out), (std::vector<S>{S::Received, S::Sent}));
+}
+
+TEST(MissionClient, RetriedClearAllHoldsTheNextTransfer) {
+  Fixture f;
+  f.out = {};
+  f.c.start_clear(request(8, 0, CommandKind::MissionClear), kSys, kComp,
+                  at(0), rt(0), f.out);
+  f.poll(1500);  // CLEAR_ALL goes out again
+  ASSERT_EQ(f.out.mission.size(), 1u);
+  f.msg(mission_ack(0), 1600);
+  ASSERT_EQ(states(f.out), std::vector<S>{S::Accepted});
+
+  f.upload(2, 1600 + 699, 9);
+  ASSERT_EQ(states(f.out), (std::vector<S>{S::Received, S::RejectedBusy}));
+  EXPECT_EQ(f.out.statuses[1].detail,
+            "a mission transfer was retried; waiting 700 ms for late replies");
+
+  // The second ack must not fail the next upload.
+  f.msg(mission_ack(0), 1600 + 650);
+  EXPECT_TRUE(f.out.statuses.empty());
+
+  f.upload(2, 1600 + 700, 10);
+  EXPECT_EQ(states(f.out), (std::vector<S>{S::Received, S::Sent}));
+  f.msg(request_int(0), 2400);
+  f.msg(request_int(1), 2410);
+  f.msg(mission_ack(0), 2420);
+  EXPECT_EQ(states(f.out), std::vector<S>{S::Accepted});
+}
+
+TEST(MissionClient, ResendBeforeTheFinalWaitDoesNotHold) {
+  Fixture f;
+  f.upload(2);
+  f.poll(1500);  // MISSION_COUNT again; no item is out yet
+  f.msg(request_int(0), 1600);
+  f.poll(1850);  // item 0 again; item 1 still missing
+  f.msg(request_int(1), 1900);
+  f.msg(mission_ack(0), 1950);
+  ASSERT_EQ(states(f.out), std::vector<S>{S::Accepted});
+  f.upload(2, 1951, 8);
+  EXPECT_EQ(states(f.out), (std::vector<S>{S::Received, S::Sent}));
+}
+
+TEST(MissionClient, RepeatedRequestAfterAllItemsAreOutHolds) {
+  Fixture f;
+  f.upload(1);
+  f.msg(request_int(0), 10);
+  f.msg(request_int(0), 20);  // answered again, so two copies are out
+  f.msg(mission_ack(0), 30);
+  f.upload(1, 40, 8);
+  EXPECT_EQ(f.out.statuses[1].state, S::RejectedBusy);
+}
+
+TEST(MissionClient, CancelDetailIsTruncatedToFit) {
+  const std::string suffix = "; non-atomic upload: a partial mission may remain";
+  const std::string caller(200, 'x');
+  {
+    Fixture f(MissionQuirks{0, false, false, true});
+    f.upload(2);
+    f.out = {};
+    f.c.cancel(caller, at(10), rt(10), f.out);
+    EXPECT_EQ(f.out.statuses[0].detail,
+              std::string(128 - suffix.size(), 'x') + suffix);
+    EXPECT_EQ(f.out.statuses[0].detail.size(), 128u);
+  }
+  {
+    Fixture f;
+    f.upload(2);
+    f.out = {};
+    f.c.cancel(caller, at(10), rt(10), f.out);
+    EXPECT_EQ(f.out.statuses[0].detail, std::string(128, 'x'));
+  }
+  {
+    // A multi-byte character is not cut in half.
+    Fixture f;
+    f.upload(2);
+    f.out = {};
+    f.c.cancel(std::string(127, 'x') + "\xC3\xA9", at(10), rt(10), f.out);
+    EXPECT_EQ(f.out.statuses[0].detail, std::string(127, 'x'));
+  }
 }
