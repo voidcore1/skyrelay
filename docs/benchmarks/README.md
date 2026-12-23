@@ -14,7 +14,8 @@ a DDS subscriber's `on_data_available` ran for the resulting `pose` sample
 It does **not** include the vehicle, the radio or network link, or the time the
 datagram spent in the kernel before the bridge read it. It is not an
 end-to-end, sensor-to-consumer figure. The method that captures the vehicle side
-(design §10) arrives with the link emulators in M4. Until then, read these
+([first design, §10](../design/archive/2026-11-23-skyrelay-design.md#10-performance-targets-and-measurement))
+is not built. Read these
 numbers as the cost the bridge and DDS add, and nothing more.
 
 Both timestamps are `CLOCK_REALTIME` on one host. A negative latency would mean

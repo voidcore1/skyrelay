@@ -3,7 +3,7 @@
 All notable changes to SkyRelay are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases before
-security lands (M3) carry a `-preview` suffix.
+security lands carry a `-preview` suffix.
 
 ## [Unreleased]
 
@@ -25,6 +25,12 @@ tests; the bridge, gateway and station do not use it yet.
 - **Code generation:** bounded sequences, 64-bit ids as decimal strings, and
   JSON parsing as well as writing.
 - **Decision records:** ADR-0007 to ADR-0011.
+- **Design:** the chaos lab design, which sets the direction from here on.
+
+### Changed
+
+- The first system design is archived, and the roadmap follows the new one.
+  Security, video, ArduPilot and the offline release are parked.
 
 ## [0.1.0-preview] - 2026-11-25
 
