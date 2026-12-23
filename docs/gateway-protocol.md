@@ -194,5 +194,5 @@ is answered with
 `null` otherwise. The station uses this for its round-trip estimate.
 
 Any other client message is ignored and counted; the connection stays up.
-Commands arrive in M2. A client message larger than 64 KiB closes the
+There are no commands over this connection yet. A client message larger than 64 KiB closes the
 connection.

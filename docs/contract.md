@@ -1,11 +1,17 @@
 # SkyRelay data contract, IDL v1
 
 This is the contract: the five telemetry topics the bridge publishes, plus the
-command and mission topics added in M2. The types are defined in `idl/skyrelay/v1/types.idl`, and where this
-page and the IDL disagree, the IDL is right. The reasons for the rules are in
-[ADR-0006](adr/0006-idl-rules.md).
+command and mission topics. The types are defined in
+`idl/skyrelay/v1/types.idl`, and where this page and the IDL disagree, the IDL
+is right. The reasons for the rules are in [ADR-0006](adr/0006-idl-rules.md).
 
-**INSECURE PREVIEW.** There is no authentication or encryption in M1. In the
+**Status of commands.** The types, QoS profiles, validation and the command and
+mission state machines exist and are unit tested, but the bridge does not read
+`command_request` or publish `command_status` and `mission_state` yet. What
+this page says about them is the behaviour they are built to, not something a
+running bridge does today.
+
+**INSECURE PREVIEW.** There is no authentication or encryption yet. In the
 default configuration DDS sends and advertises only on the loopback interface,
 but Cyclone DDS binds its receive sockets to every interface, so another host
 that can reach UDP 17910–18039 (domain 42) could inject samples. Block those
@@ -104,6 +110,8 @@ the vehicle. It is `4294967295` (`UINT32_MAX`) when nothing has been received
 yet, and for any age of 49.7 days or more; the field is valid in both cases.
 
 ## Commands and missions
+
+Not connected to the bridge yet; see the status note at the top of this page.
 
 ### Partitions
 

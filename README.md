@@ -33,7 +33,7 @@ trust, and do not expose it. Security arrives in M3 (see
 What works today, telemetry only:
 
 - **Simulation:** four PX4 v1.17 SIH quadrotors in Docker, one container each.
-- **`skyrelay-bridge`:** MAVLink 2 over UDP into five DDS topics, one session
+- **`skyrelay-bridge`:** MAVLink 2 into five DDS topics, one session
   per vehicle, a link monitor (connected, degraded, lost, recovering) and a
   clean re-setup when a vehicle reboots. Towards the vehicles it sends only
   its heartbeat, message-rate requests and a request for `AUTOPILOT_VERSION`;
@@ -50,8 +50,14 @@ What works today, telemetry only:
   26.04 (GCC 15), a licence check on every C++ dependency installed through
   vcpkg, and a nightly end-to-end simulation benchmark.
 
-Only PX4 has been tested. The ArduPilot adapter, commands and missions come in
-M2.
+Only PX4 has been tested, over UDP.
+
+On `main` since that release, and not in it: TCP and serial links for the
+bridge, tested against local sockets and pseudo-terminals and not with a
+vehicle, and the groundwork for commands and missions (types, validation, and
+the retry and acknowledgement logic). The bridge does not use that groundwork
+yet, so nothing can command a vehicle. The [changelog](CHANGELOG.md) has the
+details.
 
 ## Why
 
@@ -230,13 +236,14 @@ non-zero if the p99 is over 100 ms. CI runs the same scenario every night; see
 
 | Milestone | Delivers |
 |---|---|
-| M2 Commands and missions | Command lifecycle, mission upload, ArduPilot adapter, lost-link handling, conformance checker, MCAP recording and deterministic replay |
+| M2 Commands and missions | In progress. Groundwork is on `main`; next is one PX4 vehicle commanded end to end from the station. The ArduPilot adapter, conformance checker and recording were planned here and are parked |
 | M3 Security | DDS-Security on by default, MAVLink 2 signing, gateway TLS and authentication, threat model, interop matrix |
 | M4 Fault-injection benchmark | Network impairment profiles, vehicle-side latency, isolation between vehicles, results with security on |
 | M5 Video and KLV | MISB ST 0601 metadata per frame, camera footprint on the map, video latency |
 | M6 Release | Offline, signed release bundle with an SBOM |
 
-Releases before M3 are tagged `v0.x.0-preview` and are insecure. Details are in
+I am revising the order and scope of everything after M2. Releases before M3
+are tagged `v0.x.0-preview` and are insecure. Details are in
 [the design document, §16](docs/design/2026-11-23-skyrelay-design.md#16-milestones).
 
 ## Docs
