@@ -7,6 +7,25 @@ security lands (M3) carry a `-preview` suffix.
 
 ## [Unreleased]
 
+Still telemetry only. The command and mission code below is a library with unit
+tests; the bridge, gateway and station do not use it yet.
+
+### Added
+
+- **Links:** the bridge also takes `tcp://ip:port` and
+  `serial:///dev/path:baud`, with reconnect and backoff. Tested against local
+  sockets and pseudo-terminals, not with a vehicle.
+- **Data contract:** IDL v1 command, command status and mission types, their
+  QoS profiles and the command partitions. The contract version is
+  `1.0.0-preview.2`. Fields every supported autopilot has to supply are marked
+  `core`.
+- **Commands and missions:** request validation, a command client with retries,
+  deadlines and one final status per request, and a mission client for upload
+  and clear.
+- **Code generation:** bounded sequences, 64-bit ids as decimal strings, and
+  JSON parsing as well as writing.
+- **Decision records:** ADR-0007 to ADR-0011.
+
 ## [0.1.0-preview] - 2026-11-25
 
 > **INSECURE PREVIEW.** This release has no security at all. Run it only on a
