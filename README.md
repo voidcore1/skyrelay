@@ -27,7 +27,7 @@ could inject DDS traffic, such as a fake pose or link state. The bridge's
 MAVLink ports (UDP 14540–14543) also listen on every interface so the
 simulation containers can reach them, and MAVLink is unsigned. Block those
 ports to other hosts with a host firewall, or run on a machine and network you
-trust, and do not expose it. Security arrives in M3 (see
+trust, and do not expose it. None of this security has a date yet (see
 [Roadmap](#roadmap)).
 
 What works today, telemetry only:
@@ -92,9 +92,8 @@ benchmark you can rerun. The evidence is in the
 ```
 
 The gateway is just another DDS participant, which keeps the bridge small and
-shows that any third-party DDS application can consume the contract. The full
-design, including the parts not built yet, is in
-[the design document](docs/design/2026-11-23-skyrelay-design.md).
+shows that any third-party DDS application can consume the contract. What comes
+next is in [the chaos lab design](docs/design/2026-12-24-chaos-lab-design.md).
 
 ## Quickstart
 
@@ -204,8 +203,8 @@ p95 0.203 ms, 4658 samples) from bridge decode to the DDS consumer. That is
 one 60 s run on one host, with four simulated vehicles, no link impairment
 and DDS over loopback. It covers only that segment: the vehicle, the link, the
 gateway and the browser are left out, so it is the cost the bridge and DDS add,
-not an end-to-end latency. The vehicle-side method arrives with the link
-emulators in M4. Full report:
+not an end-to-end latency. Measuring from the vehicle side is not built yet. Full
+report:
 [M1 clean, 2026-11-23](docs/benchmarks/2026-11-23-m1-clean.md).
 
 To reproduce it, stop the quickstart stack first (bridge, gateway and
@@ -234,21 +233,31 @@ non-zero if the p99 is over 100 ms. CI runs the same scenario every night; see
 
 ## Roadmap
 
-| Milestone | Delivers |
-|---|---|
-| M2 Commands and missions | In progress. Groundwork is on `main`; next is one PX4 vehicle commanded end to end from the station. The ArduPilot adapter, conformance checker and recording were planned here and are parked |
-| M3 Security | DDS-Security on by default, MAVLink 2 signing, gateway TLS and authentication, threat model, interop matrix |
-| M4 Fault-injection benchmark | Network impairment profiles, vehicle-side latency, isolation between vehicles, results with security on |
-| M5 Video and KLV | MISB ST 0601 metadata per frame, camera footprint on the map, video latency |
-| M6 Release | Offline, signed release bundle with an SBOM |
+SkyRelay is becoming the base for a chaos lab: it breaks things on purpose
+around my own simulated drones, and checks by itself whether the drone stayed
+safe and whether the operator was told the truth. None of the steps below is
+built yet.
 
-I am revising the order and scope of everything after M2. Releases before M3
-are tagged `v0.x.0-preview` and are insecure. Details are in
-[the design document, §16](docs/design/2026-11-23-skyrelay-design.md#16-milestones).
+| Step | Delivers |
+|---|---|
+| 1. First flight | A takeoff command through the bridge to one simulated PX4 drone |
+| 2. Station buttons | Take off, land and return home from the browser, with the status coming back |
+| 3. First verdict | The drone loses its link in flight, and one rule gives an automatic pass or fail |
+| 4. All three tests | Delayed data and a bridge crash as well, and a run with no fault |
+| 5. Nightly run | The experiments in CI |
+| 6. Security, then more drones | Attacks on my own simulated drones, starting with a second sender on the drone's port |
+
+Parked, with no date: the ArduPilot adapter, DDS-Security, MAVLink signing,
+gateway TLS and login, recording and replay, video with KLV, and the signed
+offline release. Until there is security, releases are tagged `v0.x.0-preview`.
+Details are in
+[the design, §13](docs/design/2026-12-24-chaos-lab-design.md#13-steps).
 
 ## Docs
 
-- [System design](docs/design/2026-11-23-skyrelay-design.md)
+- [Chaos lab design](docs/design/2026-12-24-chaos-lab-design.md), the current one
+- [First system design](docs/design/archive/2026-11-23-skyrelay-design.md),
+  archived
 - [Architecture decision records](docs/adr/)
 - [Data contract](docs/contract.md) and [field table](docs/contract/v1-fields.md)
 - [Gateway protocol](docs/gateway-protocol.md)

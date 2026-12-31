@@ -22,12 +22,13 @@ gateway without the flag next to a bridge with it shows no vehicles.
 
 ## Security in the preview
 
-**INSECURE PREVIEW.** There is no TLS and no authentication in M1; both arrive
-in M3 (v0.3). Until then the gateway relies on three checks.
+**INSECURE PREVIEW.** There is no TLS and no authentication yet, and neither has
+a date. Until then the gateway relies on three checks.
 
 - **It listens on loopback only** (127.0.0.0/8 or `::1`). Any other `--listen`
   address makes it exit with code 2 and
-  `refusing non-loopback listen address without TLS (arrives in M3, v0.3)`. That
+  `refusing non-loopback listen address without TLS (arrives in M3, v0.3)`. The
+  milestone in that message is out of date. That
   keeps other machines out, but not web pages running in the operator's own
   browser, which is what the next two checks are for.
 - **Host check, on every request.** The `Host` header must name loopback with

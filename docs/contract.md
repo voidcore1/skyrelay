@@ -16,7 +16,7 @@ default configuration DDS sends and advertises only on the loopback interface,
 but Cyclone DDS binds its receive sockets to every interface, so another host
 that can reach UDP 17910–18039 (domain 42) could inject samples. Block those
 ports to other hosts with a host firewall, or use a trusted network, until
-DDS-Security arrives in M3.
+there is DDS-Security, which is not built yet.
 
 ## Conventions
 
@@ -134,7 +134,7 @@ of its request.
   after a restart, cannot collide.
 - `issuer_id` is a static `uint32`, never 0, chosen by whoever runs the issuer.
   The gateway is 1 (`--issuer-id`), the bench probe 2 and the conformance
-  checker 3; third parties should use 100 and up. In M2 it is attribution only,
+  checker 3; third parties should use 100 and up. It is attribution only,
   not authentication.
 - `confirm_token` is 0 except for `EMERGENCY_KILL`.
 
@@ -211,8 +211,8 @@ A request is checked before anything goes to the vehicle, and a failure is a
 
 Only the kinds in this table have ranged fields. For them, NaN is out of
 range except where the table allows it, and fields a kind does not read are
-not checked. The gimbal and camera kinds are `REJECTED_UNSUPPORTED` until M5,
-so their fields have no ranges yet. A range failure reads
+not checked. The gimbal and camera kinds are not built and are
+`REJECTED_UNSUPPORTED`, so their fields have no ranges yet. A range failure reads
 `<field> out of range: <value> (allowed <min>-<max>)`, with `waypoints[<i>].`
 in front for a waypoint field.
 

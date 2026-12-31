@@ -1,9 +1,14 @@
 # SkyRelay — System Design
 
+> **Archived on 2026-12-24.** M0 and M1 were built from this design, and so was
+> the command and mission groundwork of M2. The rest is replaced by
+> [the chaos lab design](../2026-12-24-chaos-lab-design.md). The text below is
+> unchanged apart from one link, so its milestones and dates no longer hold.
+
 - **Status:** Accepted (M0–M1 implemented)
 - **Date:** 2026-11-23
 - **Scope:** whole project, v1.0
-- **Background research:** [docs/research/landscape-2026-11.md](../research/landscape-2026-11.md)
+- **Background research:** [docs/research/landscape-2026-11.md](../../research/landscape-2026-11.md)
 
 ---
 
