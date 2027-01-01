@@ -113,8 +113,8 @@ class StartingTheLab(unittest.TestCase):
     def assert_says_how_to_use_it(self, done):
         self.assertEqual(done.returncode, 2, done.stderr)
         self.assertEqual(done.stdout, "")
-        self.assertIn("lab run", done.stderr)
-        self.assertIn("no commands yet", done.stderr)
+        self.assertIn("lab judge FOLDER", done.stderr)
+        self.assertIn("only command so far", done.stderr)
         self.assertNotIn("Traceback", done.stderr)
 
     def test_from_any_folder_and_through_a_link(self):

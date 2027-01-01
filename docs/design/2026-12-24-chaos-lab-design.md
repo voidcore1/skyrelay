@@ -405,8 +405,9 @@ The relay drops everything at 8 m, for good. The rule
   count as landing.
 
 The flight log must also show that PX4 noticed the lost link before it came down.
-If the drone landed for another reason, such as a low battery, the run is
-`INVALID`.
+If the drone landed safely for another reason, such as a low battery, the run is
+`INVALID`. If the evidence is sound, coming down faster than the limit is a
+`FAIL` whatever caused it, because a fall is not a landing.
 
 It runs as two experiments that differ in one setting:
 
