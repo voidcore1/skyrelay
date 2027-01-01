@@ -31,6 +31,8 @@ tests; the bridge, gateway and station do not use it yet.
 
 - The first system design is archived, and the roadmap follows the new one.
   Security, video, ArduPilot and the offline release are parked.
+- The roadmap builds the chaos lab before SkyRelay's own takeoff and the station's
+  buttons.
 
 ## [0.1.0-preview] - 2026-11-25
 
