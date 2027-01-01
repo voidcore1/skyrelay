@@ -43,3 +43,6 @@ secrets/
 vcpkg_installed/
 /data/
 bench/results/
+
+# Recorded chaos lab runs
+lab/results/
