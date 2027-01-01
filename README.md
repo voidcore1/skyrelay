@@ -23,14 +23,14 @@ Judged only by where and when it came down, it would look like a good landing.
 
 ## What works today
 
-The lab is not finished, and its code is not on `main` yet. It is on the branch
-[`feat/first-verdict`](https://github.com/voidcore1/skyrelay/tree/feat/first-verdict/lab).
+The [lab](lab/) is on `main`. You can check an experiment file, cut the link
+and judge a recorded flight. The one-command runner is still in progress.
 
 | Part | State |
 |---|---|
-| **Experiment file.** One YAML file says which drone, when to break something, what to break and which rule must hold. A file with a mistake is refused before anything starts | Works, on the branch |
-| **Relay.** Sits between the drone and the ground, cuts the link both ways on command, and writes down every datagram it passed or dropped | Works, on the branch |
-| **Judge.** `lab judge FOLDER` reads a recorded flight and writes a verdict and a report | Works, on the branch |
+| **Experiment file.** One YAML file says which drone, when to break something, what to break and which rule must hold. A file with a mistake is refused before anything starts | Works on `main` |
+| **Relay.** Sits between the drone and the ground, cuts the link both ways on command, and writes down every datagram it passed or dropped | Works on `main` |
+| **Judge.** `lab judge FOLDER` reads a recorded flight and writes a verdict and a report | Works on `main` |
 | **Runner.** One command that flies the drone, causes the fault, records it and calls the judge | In progress. A throwaway script flew the three flights above |
 | **SkyRelay itself.** Live data from four simulated drones on a map in the browser | Works, on `main` and in `v0.1.0-preview` |
 | Flying a drone from the browser | Not built. Nothing in SkyRelay can fly a drone yet |
@@ -40,7 +40,7 @@ with the runner.
 
 ## An experiment
 
-This is the whole file behind the first row of the table:
+The first flight used [this experiment file](lab/experiments/lost-link-return-home.yaml).
 
 ```yaml
 name: lost-link-return-home
@@ -118,10 +118,10 @@ noticed the lost link, the judge cannot tell a planned landing from one with
 another cause. The drone's clock ran 3.4 to 3.6 % slow in these three flights
 and I do not know why yet. The limit stays at 5 %.
 
-To run the lab's tests, with Python 3.12 or newer and no simulator:
+Run the lab's tests from the repository root with Python 3.12 or newer.
+The tests run without a simulator.
 
 ```sh
-git switch feat/first-verdict
 python3 -m venv lab/.venv
 lab/.venv/bin/python -m pip install -r lab/requirements.txt
 lab/.venv/bin/python -m unittest discover -s lab/tests -t lab
