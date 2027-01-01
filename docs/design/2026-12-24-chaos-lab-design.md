@@ -1,7 +1,8 @@
 # SkyRelay chaos lab: design
 
 - **Status:** Accepted, not built yet
-- **Date:** 2026-12-24
+- **Date:** 2026-12-24. Changed 2027-01-01: the lab is built before SkyRelay's own
+  flying and buttons ([§13](#13-steps))
 - **Replaces:** [the first SkyRelay design](archive/2026-11-23-skyrelay-design.md)
   (see [§12](#12-the-old-design-and-roadmap))
 
@@ -21,12 +22,12 @@ vehicle or on someone else's.
 
 ### Goals
 
-1. Fly a simulated drone from the station, with the status coming back to the
-   screen.
-2. Describe an experiment in one short file: fleet, trigger, fault, rules.
-3. Judge every run from evidence the fault cannot touch.
-4. Get the same verdict from the same experiment, run after run.
-5. Publish what fails as openly as what passes.
+1. Describe an experiment in one short file: fleet, trigger, fault, rules.
+2. Judge every run from evidence the fault cannot touch.
+3. Get the same verdict from the same experiment, run after run.
+4. Publish what fails as openly as what passes.
+5. Later, fly a simulated drone from the station, with the status coming back to
+   the screen.
 
 ### Not goals
 
@@ -68,6 +69,18 @@ the moment the *bridge* decodes it, and time lost on the link before that is
 invisible. The drone's own timestamp (`t_source_us`) does reach the station and
 showed the 5 s correctly, so there is a clear way to fix it.
 
+On 2027-01-01 I checked that the lab can start a flight without SkyRelay. PX4's own
+takeoff command did it, run inside the container. A script sent ground heartbeats
+and stopped them above 8 m. There was no bridge and no relay. This is one flight
+per setting. Two earlier ones took off the same way, but a mistake in my script
+ended them at the cut.
+
+| Question | Result |
+|---|---|
+| Can PX4's own command start the flight? | Yes. It was refused for the first few seconds, and the third or fourth try armed the drone. The command exits with 0 and prints nothing even when it is refused, so the lab has to read whether the drone is armed |
+| `NAV_DLL_ACT` 0, heartbeats stop | PX4 noticed after about 12 s and kept hovering. It was at 10.3 m when I stopped watching, 70 s after the cut |
+| `NAV_DLL_ACT` 2, heartbeats stop | PX4 noticed after about 12 s, left its hover after 17 s, and was on the ground and disarmed after 37 s |
+
 ## 3. Approaches
 
 | | How a link fault is caused | For | Against |
@@ -84,7 +97,7 @@ measured and printed in every report.
 
 ```
   drone container (PX4 SIH)
-     │  ▲                 │ true position, read inside the container
+     │  ▲                 │ takeoff, and true position, inside the container
      ▼  │ MAVLink/UDP     └──────────────────────────────┐
   ┌──────────┐  drop, delay                              │
   │  relay   │◄───────────────┐                          ▼
@@ -98,7 +111,7 @@ measured and printed in every report.
      ▼  │                                          │           │
   ┌──────────┐  WebSocket: what the operator sees  │           │
   │ gateway  │────────────────────────────────────►│           │
-  └──────────┘◄──── takeoff ───────────────────────└───────────┘
+  └──────────┘                                     └───────────┘
      │  ▲                                                │ evidence folder
      ▼  │                                                ▼
    station (browser)                                 ┌───────┐
@@ -108,7 +121,7 @@ measured and printed in every report.
 
 | Part | Job |
 |---|---|
-| **Runner** | Starts everything, waits for the trigger, causes the fault, records evidence, cleans up |
+| **Runner** | Starts everything, makes the drone take off, waits for the trigger, causes the fault, records evidence, cleans up |
 | **Relay** | One UDP pass-through per drone. Can drop or delay each direction, and logs it |
 | **Truth reader** | Reads the simulator's true position inside the container, about 5 times a second |
 | **Judge** | Reads a finished evidence folder and decides each rule. Starts nothing and talks to nothing |
@@ -118,8 +131,10 @@ other tools. The bridge and gateway stay C++.
 
 ## 5. First flight: from the button to the drone and back
 
-This is product work, not lab work, and it comes first. Until SkyRelay's own
-command path has flown a drone, nothing else is worth building.
+This is product work, not lab work, and it comes after the lab has given its
+first verdicts. I first planned it the other way round. I changed the order because
+the lab needs only one thing from it, a takeoff, and PX4's own command does that.
+The price is that SkyRelay's command code stays unproven for longer.
 
 **Going out**
 
@@ -217,7 +232,7 @@ Only a simulated drone is at risk, but it should be written down.
 2. **With the station.** The same flight from the buttons, with the log showing
    each status.
 
-If step 1 fails, that gets fixed before anything else is built.
+If step 1 fails, that gets fixed before the buttons are built.
 
 ## 6. Experiment files
 
@@ -255,7 +270,7 @@ expected: { verdict: pass }
 | Part | Meaning |
 |---|---|
 | `fleet` | Which drones to start, and PX4 settings to change before takeoff. The lab reads each setting back and saves it |
-| `flight` | How high to go and who starts it. `lab` sends the same WebSocket messages as the buttons. `operator` waits for me to press them |
+| `flight` | How high to go and who starts it. `lab` gives PX4's own takeoff command inside the container, and reads from PX4 that the drone is armed. `operator` waits for me to press the button, and is refused until the station has one |
 | `trigger` | When to cause the fault: above a height, or steady at the takeoff height for a while. Uses the true height, never the reported one |
 | `fault` | One fault. `for_s` ends it early; without it the fault lasts to the end of the run |
 | `watch_for_s` | How long to keep recording after the fault starts |
@@ -492,21 +507,26 @@ only from the address of the container the lab started, and forwards only to
 
 ## 10. Limits and what is left out
 
-**Caps:** about 4 drones, 8 experiments and 8 rules. The count now is 5
-experiments (two for lost link, delayed data, bridge crash, no fault) and 5
-rules. Anything past a cap has to replace something.
+**Caps:** about 4 drones, 2 ground stations, 8 experiments and 8 rules. The count
+now is 5 experiments (two for lost link, delayed data, bridge crash, no fault) and
+5 rules. Anything past a cap has to replace something.
 
 **Later, in this order**
 
-1. **Security experiments** against my own simulated drones. The first is a
-   second sender: a forged message makes the bridge send its commands to the
-   wrong place. From the code I expect it to work today, which makes it a good
-   first miss to publish and fix. Others are a forged command and a replayed
-   message. PX4's links are unsigned here. MAVLink signing proves who sent a
-   message, it does not hide it. I have found it documented for PX4's main branch
-   but not for v1.17, so it is something to check, not a promise.
+1. **A second ground station,** put through the same delayed-data test as
+   SkyRelay. A rule about the screen then needs a reader for each station, because
+   only SkyRelay's gateway sends messages a program can read. The boundary in
+   [§9](#9-where-the-lab-lives) gets wider by that one program.
 2. **More drones:** break one of four and check that the other three are not
    affected.
+3. **A second sender that fakes a position,** against my own simulated drones.
+   It needs a rule of its own.
+4. **Attacks on commands,** once SkyRelay can send any. A forged message makes the
+   bridge send its commands to the wrong place. From the code I expect it to work
+   today, which makes it a good miss to publish and fix. Others are a forged
+   command and a replayed message. PX4's links are unsigned here. MAVLink signing
+   proves who sent a message, it does not hide it. I have found it documented for
+   PX4's main branch but not for v1.17, so it is something to check, not a promise.
 
 **Parked, with no date:** ArduPilot, video and KLV, recording and replay, the
 conformance checker, DDS-Security and login, the signed offline release, mission
@@ -529,9 +549,9 @@ upload from the station.
 - [Damn Vulnerable Drone](https://github.com/nicholasaleks/Damn-Vulnerable-Drone)
   is a deliberately weak simulated drone for learning attacks.
 
-I make no claim to be first. What I want to show is the whole path, from the
-operator's button to the drone and back, judged against the simulator's truth,
-with the misses published.
+I make no claim to be first. What I want to show in the end is the whole
+path, from the operator's button to the drone and back, judged against the
+simulator's truth, with the misses published.
 
 ## 12. The old design and roadmap
 
@@ -548,7 +568,7 @@ One documentation change, made together with this document and before any code:
   (released changelog entries, ADRs, benchmark reports) stay as they are.
 
 The gateway also prints "arrives in M3, v0.3" when it refuses a non-loopback
-address. That text and its test change with the first code step.
+address. That text and its test change with the first change to the gateway.
 
 The decision records stay valid. New ones cover the command wiring, the relay,
 and the truth source with its three verdicts.
@@ -557,22 +577,23 @@ and the truth source with its three verdicts.
 
 | Step | Delivers | Done when |
 |---|---|---|
-| 1. First flight | Commands from the bench probe through the bridge to PX4 | The first proof in [§5](#5-first-flight-from-the-button-to-the-drone-and-back) passes |
-| 2. Station buttons | Take off, land and return home, with a command log | The same flight works from the browser, and so do land and return home |
-| 3. **First verdict** | Relay, truth reader, runner, judge, one rule, the two lost-link experiments | See below |
-| 4. All three tests | Delayed data, bridge crash, no fault, four more rules, and the fix for late data | Every experiment has a published result, whatever it is, and delayed data has a before and an after |
-| 5. Nightly run | The experiments in CI, compared with `expected` | Added once local runs have been stable, 10 in a row per experiment |
-| 6. Security, then more drones | [§10](#10-limits-and-what-is-left-out) | Designed separately when I get there |
+| 1. **First verdict** | Relay, truth reader, runner, judge, one rule, the two lost-link experiments | See below |
+| 2. Late data | Delayed data and no fault, three more rules, and the fix in SkyRelay | Both have a published result, whatever it is, and delayed data has a before and an after |
+| 3. A second ground station | The delayed-data test on it, by the same rule | It has published verdicts of its own |
+| 4. More drones | One of four is broken, and a rule about the other three | Designed separately when I get there |
+| 5. Bridge crash and a second sender | The bridge crash from [§8.3](#83-bridge-crash), and a sender that fakes a position | The crash has a published result. The sender is designed separately |
+| 6. SkyRelay flies | First flight, then the station's buttons, as in [§5](#5-first-flight-from-the-button-to-the-drone-and-back). Then attacks on commands | Both proofs in §5 pass, land and return home work from the browser, and one lost-link run started from the button passes |
 
-**Steps 1 to 3 are the first milestone.** It is done when:
+**Step 1 is the first milestone.** It is done when:
 
-- one simulated drone takes off from the station's button, loses its link in
-  flight, and gets an automatic verdict from one rule;
 - `lost-link-return-home` gives `PASS` and `lost-link-px4-default` gives `FAIL`,
   five times in a row each;
 - a run whose fault is switched off on purpose gives `INVALID`, not `PASS`;
 - `lab judge` on a saved folder gives the same verdict as the live run;
 - the results are written up in `docs/lab/`.
+
+Experiments join a nightly run in CI, compared with `expected`, once they have been
+stable locally, 10 in a row each.
 
 If an expectation turns out wrong, the result is written up as it came out and
 the design is corrected. The rule is not adjusted to fit.
@@ -589,15 +610,17 @@ the design is corrected. The rule is not adjusted to fit.
   the sky, a truth that freezes, a recording that stops early, a station that
   always says "connected", and one that always says "lost". Each must be caught by
   the rule or check it is aimed at.
-- **Whole lab:** on every push, the unit tests. From step 5, the experiments
-  every night, where CI complains about a difference from `expected` in either
-  direction.
+- **Whole lab:** on every push, the unit tests. Once they are stable, the
+  experiments every night, where CI complains about a difference from `expected`
+  in either direction.
 
 ## 15. Risks
 
 | Risk | What I do about it |
 |---|---|
-| SkyRelay's own command client behaves differently from my script | Step 1 tests exactly that, before anything is built on it |
+| SkyRelay's own command client behaves differently from my script | It is tested alone before the buttons are built on it. The lab does not depend on it |
+| The drone's clock comes close to the 5 % limit | It ran about 1.7 % slow in December. With SkyRelay on a cloud machine on 2027-01-01 it ran 3.0 to 4.1 % slow. I look for the cause during step 1 and do not raise the limit |
+| A drone lands by itself | It happened once and I do not know why. If it lands before PX4 noticed the lost link, the run is `INVALID`. After that the judge cannot tell, so I read the flight log of every run that differs from `expected` |
 | The bridge crash comes close to PX4's 10 s limit | I measured 6.4 s of silence for a 5 s outage. The report prints it every time. If a slow restart uses up the 10 s, the drone goes home and the run fails, which is the right answer |
 | Python is too slow to relay a drone's traffic | The relay is its own process, and each report prints the delay it adds with no fault. If that passes 5 ms at the 99th percentile, I rewrite only the relay |
 | Runs differ on a busy machine | Rules have wide margins, the drone is timed on its own clock, and gaps or a slow clock make a run `INVALID` |

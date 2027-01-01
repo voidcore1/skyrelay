@@ -240,12 +240,12 @@ built yet.
 
 | Step | Delivers |
 |---|---|
-| 1. First flight | A takeoff command through the bridge to one simulated PX4 drone |
-| 2. Station buttons | Take off, land and return home from the browser, with the status coming back |
-| 3. First verdict | The drone loses its link in flight, and one rule gives an automatic pass or fail |
-| 4. All three tests | Delayed data and a bridge crash as well, and a run with no fault |
-| 5. Nightly run | The experiments in CI |
-| 6. Security, then more drones | Attacks on my own simulated drones, starting with a second sender on the drone's port |
+| 1. First verdict | One simulated drone loses its link in flight, and one rule gives an automatic pass or fail |
+| 2. Late data | Slowly delayed data and a run with no fault, then a fix with a before and an after |
+| 3. A second ground station | The same late-data test on a station that is not mine |
+| 4. More drones | One of four is broken, and the other three must not be affected |
+| 5. Bridge crash and a second sender | The bridge is killed in flight, and a stranger fakes a drone's position |
+| 6. SkyRelay flies | Take off, land and return home from the browser, then attacks on those commands |
 
 Parked, with no date: the ArduPilot adapter, DDS-Security, MAVLink signing,
 gateway TLS and login, recording and replay, video with KLV, and the signed
