@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from unittest import mock
 
@@ -1076,10 +1077,15 @@ class Output(JudgeCase):
     def test_exit_code_1_only_means_fail(self):
         good, gone = self.folder(), self.tmp / "gone"
         bad = self.folder(path=HOVER, states=HOVERED)
-        for where in (">&-", "2>&-", ">&- 2>&-", ">/dev/full", "2>/dev/full", ">/dev/full 2>&1"):
+        closed, full = (">&-", "2>&-", ">&- 2>&-"), (">/dev/full", "2>/dev/full", ">/dev/full 2>&1")
+        no_reader = (">&3", "2>&3", ">&3 2>&1")
+        pipe = "exec 3> >(:); wait $!"  # once the wait is over, nobody reads what goes to 3
+        # Python keeps text back for its exit or not, depending on this variable.
+        for python, where in product(("-u PYTHONUNBUFFERED", "PYTHONUNBUFFERED=1"), closed + full + no_reader):
+            run = f'{pipe}; env {python} "$@" {where}'
             for arguments, code in [(["judge", good], 0), (["judge", bad], 1), (["judge", gone], 2), ([], 2)]:
-                with self.subTest(where=where, code=code):
-                    done = self.start("bash", "-c", f'"$@" {where}', "bash", LAB / "lab", *arguments)
+                with self.subTest(python=python, where=where, code=code):
+                    done = self.start("bash", "-c", run, "bash", LAB / "lab", *arguments)
                     self.assertEqual(done.returncode, code, done)
 
     def test_a_broken_judge_is_no_verdict(self):

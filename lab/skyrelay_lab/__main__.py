@@ -1,4 +1,5 @@
 """The lab's command line, started by the script `lab/lab`."""
+import os
 import sys
 from pathlib import Path
 
@@ -46,9 +47,10 @@ def say(stream, text):
         return
     try:
         # A name in the evidence can hold letters that this terminal cannot show.
-        stream.reconfigure(errors="backslashreplace")
-        stream.write(text)
-        stream.flush()
+        letters = text.encode(stream.encoding, "backslashreplace")
+        # Not with stream.write: what cannot be written stays in Python's buffer, and Python tries it
+        # again when it ends. That fails too, and then it ends with 120 and not with the code from here.
+        os.write(stream.fileno(), letters)
     except OSError:
         pass  # nobody can read it, and the verdict is in the folder all the same
 
