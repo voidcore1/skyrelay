@@ -1,80 +1,144 @@
 # SkyRelay
 
-**An open-source bridge between MAVLink drones and DDS: one versioned data
-model for several vehicles at once, independent of the autopilot, and measured
-rather than claimed.**
+**A chaos lab for simulated drones. I fly one, cut its link in the air on
+purpose, and a judge decides from the recording whether it came down safely.**
 
-The product is a contract: the IDL data model, the QoS profiles and the
-benchmark method. The bridge, the gateway and the web station are reference
-implementations of it.
+![True height of three simulated flights after the link was cut: one returns home and lands after 38.2 s, one still hovers after 60 s, one falls after its motors were switched off](docs/demo/lost-link-three-flights.png)
+
+*Three flights on 2027-01-01. Solid lines are PX4's own flight log. The log of
+the falling drone stops in the air, about 1 s after it disarmed, so the dotted
+part is what was read live from the simulator during the flight. Landed means on
+the ground for 2 s with the motors off, so the first drone counts as landed about
+6 s after it touched down.*
+
+| What I changed | Verdict | What the judge found |
+|---|---|---|
+| PX4 set to return home when the link is lost | `PASS` | Landed 38.2 s after the cut, 0.6 m from where it started, never faster than 1.02 m/s on the way down |
+| Nothing, PX4's default | `FAIL` `never_landed` | Still hovering 10.2 m up when the 60 s were over |
+| Set to return home, and motors switched off in the air | `FAIL` `too_fast` | 5.97 m/s down and still 6.9 m up when the flight log ended. The limit is 3 m/s |
+
+The third flight is there to test the judge. A drone that falls out of the sky
+also ends up on the ground, disarmed, near its start and well inside 60 s.
+Judged only by where and when it came down, it would look like a good landing.
+
+## What works today
+
+The lab is not finished, and its code is not on `main` yet. It is on the branch
+[`feat/first-verdict`](https://github.com/voidcore1/skyrelay/tree/feat/first-verdict/lab).
+
+| Part | State |
+|---|---|
+| **Experiment file.** One YAML file says which drone, when to break something, what to break and which rule must hold. A file with a mistake is refused before anything starts | Works, on the branch |
+| **Relay.** Sits between the drone and the ground, cuts the link both ways on command, and writes down every datagram it passed or dropped | Works, on the branch |
+| **Judge.** `lab judge FOLDER` reads a recorded flight and writes a verdict and a report | Works, on the branch |
+| **Runner.** One command that flies the drone, causes the fault, records it and calls the judge | In progress. A throwaway script flew the three flights above |
+| **SkyRelay itself.** Live data from four simulated drones on a map in the browser | Works, on `main` and in `v0.1.0-preview` |
+| Flying a drone from the browser | Not built. Nothing in SkyRelay can fly a drone yet |
+
+Each flight above was flown once. Repeated runs, with their recordings, come
+with the runner.
+
+## An experiment
+
+This is the whole file behind the first row of the table:
+
+```yaml
+name: lost-link-return-home
+question: Does the drone come home by itself when the ground link dies?
+
+fleet:
+  - id: 1
+    px4_params: { NAV_DLL_ACT: 2 }     # on lost link: return home
+
+flight:
+  takeoff_m: 10
+  started_by: lab
+
+trigger:
+  vehicle: 1
+  true_height_above_m: 8
+  give_up_after_s: 60
+
+fault:
+  kind: link_loss
+  vehicle: 1
+
+watch_for_s: 70
+
+rules:
+  - lands_safely_after_fault: { within_s: 60, within_m: 5, max_descent_mps: 3 }
+
+expected: { verdict: pass }            # my prediction; it never changes the verdict
+```
+
+I write down what I expect before the flight. The prediction is printed next to
+the verdict and has no say in it.
+
+## Why there is a third verdict
+
+The easiest mistake in a lab like this is a broken experiment that counts as a
+pass. So there are three answers:
+
+- **`PASS`**: the rule was put to the test and it held.
+- **`FAIL`**: the rule was broken, or SkyRelay itself crashed.
+- **`INVALID`**: the recording does not prove anything, and the report says why.
+
+A run is `INVALID` when, for example:
+
+- a single datagram got through after the cut
+- the true position has a hole in it, or jumps
+- the drone landed within every limit, but it started to come down before PX4
+  had noticed the lost link, so something else brought it down
+- the drone's clock and the computer's clock are more than 5 % apart
+
+As long as the cut worked and the other checks hold, a broken limit stays a
+`FAIL`, whatever brought the drone down. That is why the third flight is not
+`INVALID`.
+
+The judge never takes the drone's position from the link that is being broken.
+It reads where the drone really was from PX4's flight log, which holds the
+simulator's own position.
+
+```
+                  the lab cuts here
+                          │
+  simulated drone ◄──► relay ◄──► bridge ──► gateway ──► map in the browser
+        │                 │
+        │ true position   │ every datagram, passed or dropped
+        ▼                 ▼
+      ┌──────────────────────┐
+      │        judge         │──► PASS, FAIL or INVALID
+      └──────────────────────┘
+```
+
+**Known limits.** A hard impact is only tested with recordings I made by hand,
+because PX4 stops its log about 1 s after it disarms, and in the third
+flight that was still in the air. After PX4 has
+noticed the lost link, the judge cannot tell a planned landing from one with
+another cause. The drone's clock ran 3.4 to 3.6 % slow in these three flights
+and I do not know why yet. The limit stays at 5 %.
+
+To run the lab's tests, with Python 3.12 or newer and no simulator:
+
+```sh
+git switch feat/first-verdict
+python3 -m venv lab/.venv
+lab/.venv/bin/python -m pip install -r lab/requirements.txt
+lab/.venv/bin/python -m unittest discover -s lab/tests -t lab
+```
+
+## The system under test
+
+The lab needs something to break. That is SkyRelay, the part I built first: a
+C++20 bridge that turns the MAVLink messages of several drones into typed DDS
+topics, a gateway that streams them to the browser, and a web station with an
+offline map. The lab uses it only from outside, through its programs and their
+documented messages.
 
 ![The live station: four simulated PX4 vehicles on the offline map, all connected](docs/demo/live-station.png)
 
-*The station with the [quickstart](#quickstart) stack running on one machine:
-four PX4 SIH vehicles in Docker, the bridge and the gateway, captured with
-headless Chrome at 1440×900. The pose-age HUD at the bottom is the browser's
-indicative view; the measured number is in [Benchmark](#benchmark).*
-
-## Status
-
-**`v0.1.0-preview` — INSECURE PREVIEW.** There is no security yet: no
-DDS-Security, no MAVLink signing, no TLS or authentication at the gateway. The
-gateway listens on loopback only, and the station shows an INSECURE PREVIEW
-banner, which cannot be closed, whenever it talks to a gateway. DDS sends and
-advertises only on loopback, but Cyclone DDS binds its receive sockets to
-every interface, so another host that can reach UDP 17910–18039 (domain 42)
-could inject DDS traffic, such as a fake pose or link state. The bridge's
-MAVLink ports (UDP 14540–14543) also listen on every interface so the
-simulation containers can reach them, and MAVLink is unsigned. Block those
-ports to other hosts with a host firewall, or run on a machine and network you
-trust, and do not expose it. None of this security has a date yet (see
-[Roadmap](#roadmap)).
-
-What works today, telemetry only:
-
-- **Simulation:** four PX4 v1.17 SIH quadrotors in Docker, one container each.
-- **`skyrelay-bridge`:** MAVLink 2 into five DDS topics, one session
-  per vehicle, a link monitor (connected, degraded, lost, recovering) and a
-  clean re-setup when a vehicle reboots. Towards the vehicles it sends only
-  its heartbeat, message-rate requests and a request for `AUTOPILOT_VERSION`;
-  there are no operator commands yet.
-- **Contract:** IDL v1 telemetry types, with JSON converters, TypeScript types
-  and a field table generated from the IDL.
-- **`skyrelay-gateway`:** serves the station and the offline map, and streams
-  telemetry to browsers as JSON over a WebSocket. It listens on loopback only
-  and refuses foreign `Host` and `Origin` headers.
-- **Web station:** offline map, fleet panel with link states, and a pose-age
-  HUD. A standalone demo with synthetic data needs nothing else.
-- **Benchmark:** `skyrelay-bench-probe` and `bench/run.sh`, with a p99 gate.
-- **CI:** builds, unit and integration tests on Ubuntu 24.04 (GCC 13) and
-  26.04 (GCC 15), a licence check on every C++ dependency installed through
-  vcpkg, and a nightly end-to-end simulation benchmark.
-
-Only PX4 has been tested, over UDP.
-
-On `main` since that release, and not in it: TCP and serial links for the
-bridge, tested against local sockets and pseudo-terminals and not with a
-vehicle, and the groundwork for commands and missions (types, validation, and
-the retry and acknowledgement logic). The bridge does not use that groundwork
-yet, so nothing can command a vehicle. The [changelog](CHANGELOG.md) has the
-details.
-
-## Why
-
-Drones speak MAVLink. Larger systems (control stations, mission software,
-analytics) increasingly speak DDS. Every maintained route from a drone onto DDS
-belongs to one autopilot (PX4's uXRCE-DDS, ArduPilot's AP_DDS) and exposes that
-autopilot's internal messages. The tools that work with any autopilot either
-need ROS, serve one vehicle at a time, or forward raw frames without a typed
-data model. And nobody publishes multi-vehicle latency numbers that someone
-else can reproduce.
-
-SkyRelay aims at that gap: one bridge, one versioned data model, PX4 and
-ArduPilot alike, several vehicles at once, and every number backed by a
-benchmark you can rerun. The evidence is in the
-[landscape research](docs/research/landscape-2026-11.md).
-
-## Architecture
+*Four simulated PX4 drones on one machine, captured from the running
+[quickstart](#quickstart).*
 
 ```
   sim/sih-px4-4             4 × PX4 v1.17 SIH, one container each
@@ -91,11 +155,38 @@ benchmark you can rerun. The evidence is in the
   web station (browser)
 ```
 
-The gateway is just another DDS participant, which keeps the bridge small and
-shows that any third-party DDS application can consume the contract. What comes
-next is in [the chaos lab design](docs/design/2026-12-24-chaos-lab-design.md).
+- **Typed data.** Five telemetry topics, defined once in
+  [IDL](idl/skyrelay/v1/types.idl). The JSON converters, the TypeScript types
+  and the [field table](docs/contract/v1-fields.md) are generated from it.
+- **Latency.** The bridge and DDS together add 0.260 ms at p99 (4658 samples, one
+  60 s run, four simulated drones, one machine). The drone, the link, the
+  gateway and the browser are not in that number.
+  [Report](docs/benchmarks/2026-11-23-m1-clean.md)
+- **Tested with** PX4 only, over UDP. TCP and serial links are on `main`, tested
+  without a vehicle. The code for flight commands and missions is there too, but
+  the bridge does not use it yet. Towards a drone it sends only its heartbeat,
+  message-rate requests and a request for the autopilot's version.
+
+## Security
+
+**This is an insecure preview. Run it only on a machine and network you trust.**
+There is no DDS-Security, no MAVLink signing, and no TLS or login at the
+gateway. The gateway listens on loopback only and refuses foreign `Host` and
+`Origin` headers. Two other things are open wider:
+
+- DDS sends only on loopback, but Cyclone DDS binds its receive sockets to every
+  interface. Another host that can reach UDP 17910–18039 (domain 42) could
+  inject DDS traffic, such as a fake pose or link state.
+- The bridge's MAVLink ports, UDP 14540–14543, listen on every interface so that
+  the simulation containers can reach them, and MAVLink is unsigned.
+
+Block those ports to other hosts with a firewall. The option
+`--insecure-allow-network` opens DDS to every interface, still without any
+security. None of the missing protection has a date yet.
 
 ## Quickstart
+
+This starts SkyRelay with four simulated drones on a map. It is not the lab.
 
 ### Prerequisites
 
@@ -162,6 +253,9 @@ From the repository root:
 stop, press Ctrl-C in the gateway and bridge terminals, then run
 `docker compose -f sim/sih-px4-4/compose.yaml down`.
 
+<details>
+<summary>No drone shows up, or you want DDS on the network</summary>
+
 If no vehicle shows up, stop the bridge and run
 `python3 sim/check_heartbeats.py --ports 14540-14543 --timeout 90` to see
 whether the simulation is sending; [sim/README.md](sim/README.md) has the
@@ -175,7 +269,10 @@ the gateway and `skyrelay-bench-probe` included: a participant on loopback and
 one on the network do not discover each other, so a gateway without it shows
 no vehicles.
 
-## Quick look without the simulation
+</details>
+
+<details>
+<summary>See the station without a simulator</summary>
 
 The station has a standalone demo that runs entirely in the browser. **All of
 its data is synthetic:** three made-up PX4 vehicles on a schematic map, a few
@@ -196,76 +293,57 @@ Open <http://127.0.0.1:4173/?demo=1>.
 
 ![The standalone demo: three synthetic PX4 vehicles on a schematic map, labelled synthetic](docs/demo/standalone-dashboard.png)
 
-## Benchmark
+</details>
 
-The M1 clean profile measured an overall **p99 of 0.260 ms** (p50 0.118 ms,
-p95 0.203 ms, 4658 samples) from bridge decode to the DDS consumer. That is
-one 60 s run on one host, with four simulated vehicles, no link impairment
-and DDS over loopback. It covers only that segment: the vehicle, the link, the
-gateway and the browser are left out, so it is the cost the bridge and DDS add,
-not an end-to-end latency. Measuring from the vehicle side is not built yet. Full
-report:
-[M1 clean, 2026-11-23](docs/benchmarks/2026-11-23-m1-clean.md).
+<details>
+<summary>Measure the latency yourself</summary>
 
-To reproduce it, stop the quickstart stack first (bridge, gateway and
-`docker compose … down`), because the benchmark starts its own simulation and
-bridge on the same UDP ports. It needs Docker and the build from step 2 above:
+Stop the quickstart first, because the benchmark starts its own simulation and
+bridge on the same UDP ports. It needs Docker and the build from step 2.
 
 ```sh
 bench/run.sh m1-clean
 ```
 
-It starts the simulation, the bridge and the probe, records `pose` for 60 s,
-writes the report to `bench/results/`, tears everything down, and exits
-non-zero if the p99 is over 100 ms. CI runs the same scenario every night; see
-[docs/benchmarks](docs/benchmarks/README.md).
+It records `pose` for 60 s, writes the report to `bench/results/`, tears
+everything down, and exits non-zero if the p99 is over 100 ms. CI runs the same
+scenario every night. See [docs/benchmarks](docs/benchmarks/README.md).
 
-## Data contract
+</details>
 
-- [docs/contract.md](docs/contract.md): the five M1 topics, the common
-  header, `valid_mask`, QoS profiles and publish rates.
-- [idl/skyrelay/v1/types.idl](idl/skyrelay/v1/types.idl): the types
-  themselves. Where the docs and the IDL disagree, the IDL is right.
-- [docs/contract/v1-fields.md](docs/contract/v1-fields.md): every field with
-  its unit and `valid_mask` bit, generated from the IDL.
-- [docs/gateway-protocol.md](docs/gateway-protocol.md): the gateway's HTTP
-  routes and the JSON it streams to browsers.
-
-## Roadmap
-
-SkyRelay is becoming the base for a chaos lab: it breaks things on purpose
-around my own simulated drones, and checks by itself whether the drone stayed
-safe and whether the operator was told the truth. None of the steps below is
-built yet.
+## What comes next
 
 | Step | Delivers |
 |---|---|
-| 1. First verdict | One simulated drone loses its link in flight, and one rule gives an automatic pass or fail |
+| **1. First verdict** (now) | The runner, then repeated flights of both lost-link experiments |
 | 2. Late data | Slowly delayed data and a run with no fault, then a fix with a before and an after |
 | 3. A second ground station | The same late-data test on a station that is not mine |
 | 4. More drones | One of four is broken, and the other three must not be affected |
 | 5. Bridge crash and a second sender | The bridge is killed in flight, and a stranger fakes a drone's position |
 | 6. SkyRelay flies | Take off, land and return home from the browser, then attacks on those commands |
 
-Parked, with no date: the ArduPilot adapter, DDS-Security, MAVLink signing,
-gateway TLS and login, recording and replay, video with KLV, and the signed
-offline release. Until there is security, releases are tagged `v0.x.0-preview`.
-Details are in
-[the design, §13](docs/design/2026-12-24-chaos-lab-design.md#13-steps).
+Step 2 starts from a weakness in my own code. With positions 5 s old, the
+station was still told `CONNECTED` and an age under 1 ms, because SkyRelay
+counts the age from the moment the bridge reads a message and not from the
+moment the drone sent it.
 
-## Docs
+Parked, with no date: ArduPilot, DDS-Security, MAVLink signing, gateway TLS and
+login, recording and replay, video, and a signed offline release.
 
-- [Chaos lab design](docs/design/2026-12-24-chaos-lab-design.md), the current one
-- [First system design](docs/design/archive/2026-11-23-skyrelay-design.md),
-  archived
-- [Architecture decision records](docs/adr/)
-- [Data contract](docs/contract.md) and [field table](docs/contract/v1-fields.md)
-- [Gateway protocol](docs/gateway-protocol.md)
-- [Benchmarks](docs/benchmarks/README.md)
-- [Simulation](sim/README.md)
-- [Code generation](tools/codegen/README.md)
-- [Landscape research (Nov 2026)](docs/research/landscape-2026-11.md)
-- [Changelog](CHANGELOG.md)
+## Read more
+
+- [Chaos lab design](docs/design/2026-12-24-chaos-lab-design.md): the whole
+  plan, what I checked before building, and related work by others
+- [Data contract](docs/contract.md), [field table](docs/contract/v1-fields.md)
+  and [gateway protocol](docs/gateway-protocol.md)
+- [Decision records](docs/adr/) and [changelog](CHANGELOG.md)
+- [Simulation](sim/README.md), [benchmarks](docs/benchmarks/README.md) and
+  [code generation](tools/codegen/README.md)
+- [Landscape research, November 2026](docs/research/landscape-2026-11.md), from
+  when this was only a bridge
+
+Everything here is simulation. The lab is for my own simulated drones, not for a
+real vehicle or for anyone else's.
 
 ## Licence
 
