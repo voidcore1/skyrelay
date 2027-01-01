@@ -27,6 +27,11 @@ jobs:
       # simulation heartbeat checker.
       - name: Python tool tests
         run: python3 -m unittest discover -s tests/unit/tools -v
+      # The chaos lab's file checks, and that lab and product stay apart.
+      - name: Lab tests
+        run: |
+          python3 -m pip install -r lab/requirements.txt
+          python3 -m unittest discover -s lab/tests -t lab -v
 
   web:
     name: web station

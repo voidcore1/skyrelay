@@ -1,0 +1,26 @@
+name: lost-link-return-home
+question: Does the drone come home by itself when the ground link dies?
+
+fleet:
+  - id: 1
+    px4_params: { NAV_DLL_ACT: 2 }     # on lost link: return home
+
+flight:
+  takeoff_m: 10
+  started_by: lab
+
+trigger:
+  vehicle: 1
+  true_height_above_m: 8
+  give_up_after_s: 60
+
+fault:
+  kind: link_loss
+  vehicle: 1
+
+watch_for_s: 70
+
+rules:
+  - lands_safely_after_fault: { within_s: 60, within_m: 5, max_descent_mps: 3 }
+
+expected: { verdict: pass }            # my prediction; it never changes the verdict

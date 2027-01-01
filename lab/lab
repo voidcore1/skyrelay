@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Starts the lab from any folder, with the Python in lab/.venv when there is one.
+set -euo pipefail
+
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+python=$here/.venv/bin/python3
+[[ -x $python ]] || python=python3
+
+# -P: a yaml.py or skyrelay_lab folder where I happen to stand must not be loaded instead.
+PYTHONPATH=$here exec "$python" -P -m skyrelay_lab "$@"
